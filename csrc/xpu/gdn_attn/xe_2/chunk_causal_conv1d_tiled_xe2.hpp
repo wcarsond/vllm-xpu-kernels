@@ -43,7 +43,7 @@ struct chunk_causal_conv1d_tiled_kernel {
       const T* conv_weights,
       const T* conv_bias,
       T* conv_states,
-      const int conv_states_stride_0,
+      const int64_t conv_states_stride_0,
       T* conv_states_tmp,
       int* query_start_loc,
       int* cache_indices,
@@ -207,7 +207,7 @@ struct chunk_causal_conv1d_tiled_kernel {
     }
 
     int states_id = cache_indices[batch_id];
-    if (states_id == pad_slot_id) {
+    if (states_id == pad_slot_id || states_id < 0) {
       return;
     }
 
@@ -217,7 +217,8 @@ struct chunk_causal_conv1d_tiled_kernel {
     const bool has_init_conv_states =
         (has_initial_state == nullptr ||
          (has_initial_state != nullptr && has_initial_state[batch_id]));
-    T* conv_states_ptr = conv_states + states_id * conv_states_stride_0;
+    T* conv_states_ptr =
+        conv_states + static_cast<int64_t>(states_id) * conv_states_stride_0;
 
     // ========================================================================
     // Phase 1: COOPERATIVE load of (TileT + Width - 1) tokens into SLM
@@ -582,7 +583,8 @@ struct chunk_causal_conv1d_tiled_kernel {
         }
       }
     } else if (seq_len == 1) {
-      T* st = conv_states + states_id * conv_states_stride_0;
+      T* st =
+          conv_states + static_cast<int64_t>(states_id) * conv_states_stride_0;
 #pragma unroll
       for (int i = 0; i < Width - 1; ++i) {
         int slot = i + 1;
@@ -607,7 +609,7 @@ struct chunk_causal_conv1d_tiled_kernel {
   const T* conv_weights;
   const T* conv_bias;
   T* conv_states;
-  const int conv_states_stride_0;
+  const int64_t conv_states_stride_0;
   T* conv_states_tmp;
   const int32_t* query_start_loc;
   const int* cache_indices;
@@ -641,7 +643,7 @@ void tiled_kernel_launcher(
     const T* conv_weights,
     const T* conv_bias,
     T* conv_states,
-    const int conv_states_stride_0,
+    const int64_t conv_states_stride_0,
     T* conv_states_tmp,
     int* query_start_loc,
     int* cache_indices,
@@ -772,7 +774,7 @@ void chunk_causal_conv1d_tiled_xe2(
   const int qkvz_elems = mixed_qkvz.size(1);
   const int conv_elems = conv_weights.size(0);
   const int width = conv_weights.size(1);
-  const int conv_states_stride_0 = conv_states.stride(0);
+  const int64_t conv_states_stride_0 = conv_states.stride(0);
 
   // Upper bound on tile count: each token can start a new tile at worst,
   // plus each batch boundary can add one partial tile. The kernel handles

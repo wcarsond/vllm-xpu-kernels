@@ -27,7 +27,7 @@ struct causal_conv1d_kernel {
       const T* conv_weights,
       const T* conv_bias,
       T* conv_states,
-      const int conv_states_stride_0,
+      const int64_t conv_states_stride_0,
       T* conv_states_tmp,
       int* query_start_loc,
       int* token_indx,
@@ -229,7 +229,8 @@ struct causal_conv1d_kernel {
     const bool has_init_conv_states =
         (has_initial_state == nullptr ||
          (has_initial_state != nullptr && has_initial_state[batch_id]));
-    T* conv_states_ptr = conv_states + states_id * conv_states_stride_0;
+    T* conv_states_ptr =
+        conv_states + static_cast<int64_t>(states_id) * conv_states_stride_0;
 
     // load weights
     T local_weights[Width * elems_per_item];
@@ -376,7 +377,7 @@ struct causal_conv1d_kernel {
   const T* conv_weights;
   const T* conv_bias;
   T* conv_states;
-  const int conv_states_stride_0;
+  const int64_t conv_states_stride_0;
   T* conv_states_tmp;
   const int32_t* query_start_loc;
   const int* token_indx;
@@ -406,7 +407,7 @@ struct update_states_kernel {
 
   update_states_kernel(
       T* conv_states,
-      const int conv_states_stride_0,
+      const int64_t conv_states_stride_0,
       const T* conv_states_tmp,
       const int* cache_indices,
       const int width,
@@ -443,13 +444,17 @@ struct update_states_kernel {
 
     int seq_start_offset = query_start_loc[batch_id];
     int seq_end_offset = query_start_loc[batch_id + 1];
-    if (seq_end_offset - seq_start_offset == 1) {
-      // only update if prefill
+    if (seq_end_offset - seq_start_offset <= 1) {
+      // only update if prefill (length > 1)
       return;
     }
 
     int states_id = cache_indices[batch_id];
-    T* conv_states_ptr = conv_states + states_id * conv_states_stride_0;
+    if (states_id < 0) {
+      return;
+    }
+    T* conv_states_ptr =
+        conv_states + static_cast<int64_t>(states_id) * conv_states_stride_0;
     const T* conv_states_tmp_ptr =
         conv_states_tmp + batch_id * (width - 1) * conv_elems;
     for (int i = elems_start_offset_group + local_id;
@@ -464,7 +469,7 @@ struct update_states_kernel {
 
  private:
   T* conv_states;
-  const int conv_states_stride_0;
+  const int64_t conv_states_stride_0;
   const T* conv_states_tmp;
   const int* cache_indices;
   const int width;
@@ -503,7 +508,7 @@ struct causal_conv1d_spec_kernel {
       const T* conv_weights,
       const T* conv_bias,
       T* conv_states,
-      const int conv_states_stride_0,
+      const int64_t conv_states_stride_0,
       const int* query_start_loc,
       const int* token_indx,
       const int* cache_indices,
@@ -685,10 +690,11 @@ struct causal_conv1d_spec_kernel {
     // cannot be used to recover this dimension.
     const int state_len = Width - 1 + (num_spec_tokens - 1);
     const int state_id = cache_indices[batch_id * cache_indices_stride_0 + 0];
-    const bool has_conv_state = (state_id != pad_slot_id);
-    T* state_line_ptr = has_conv_state
-                            ? conv_states + state_id * conv_states_stride_0
-                            : nullptr;
+    const bool has_conv_state = (state_id != pad_slot_id && state_id >= 0);
+    T* state_line_ptr =
+        has_conv_state
+            ? conv_states + static_cast<int64_t>(state_id) * conv_states_stride_0
+            : nullptr;
 
     // Load weights
     T local_weights[Width * elems_per_item];
@@ -840,7 +846,7 @@ struct causal_conv1d_spec_kernel {
   const T* conv_weights;
   const T* conv_bias;
   T* conv_states;
-  const int conv_states_stride_0;
+  const int64_t conv_states_stride_0;
   const int* query_start_loc;
   const int* token_indx;
   const int* cache_indices;
@@ -872,7 +878,7 @@ void kernel_launcher(
     const T* conv_weights,
     const T* conv_bias,
     T* conv_states,
-    const int conv_states_stride_0,
+    const int64_t conv_states_stride_0,
     T* conv_states_tmp,
     int* query_start_loc,
     int* token_indx,
@@ -1042,7 +1048,7 @@ void causal_conv1d(
   const int qkvz_elems = mixed_qkvz.size(1);
   const int conv_elems = conv_weights.size(0);
   const int width = conv_weights.size(1);
-  const int conv_states_stride_0 = conv_states.stride(0);
+  const int64_t conv_states_stride_0 = conv_states.stride(0);
 
   int num_spec_tokens = 0;
   int cache_indices_stride_0 = 0;

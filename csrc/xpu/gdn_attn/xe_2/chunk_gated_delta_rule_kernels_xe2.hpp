@@ -893,7 +893,7 @@ CUTE_DEVICE void chunk_fwd_o_kernel(
     const float* a,
     StateT*
         ssm_state,  // [cache_batch_size, num_v_heads, head_v_dim, head_k_dim]
-    const int ssm_state_stride_0,
+    const int64_t ssm_state_stride_0,
     const int* query_start_loc,
     const int* cache_indices,
     const bool* has_initial_state,
@@ -955,6 +955,11 @@ CUTE_DEVICE void chunk_fwd_o_kernel(
     const int current_chunks = (seq_len + chunk_size - 1) / chunk_size;
 
     if (current_batch_id != batch_id) {
+      pre_chunks += current_chunks;
+      continue;
+    }
+
+    if (cache_indices[batch_id] < 0) {
       pre_chunks += current_chunks;
       continue;
     }
@@ -1263,7 +1268,7 @@ void kernel_launcher(
     const float* A_log,
     const T* dt_bias,
     StateT* ssm_state,
-    const int ssm_state_stride_0,
+    const int64_t ssm_state_stride_0,
     const int* query_start_loc,
     const int* cache_indices,
     const bool* has_initial_state,
@@ -1536,7 +1541,7 @@ void chunk_gated_delta_rule_impl_xe2(
   const int head_k_dim = q.size(2);
   const int num_v_heads = v.size(1);
   const int head_v_dim = v.size(2);
-  const int ssm_state_stride_0 = ssm_state.stride(0);
+  const int64_t ssm_state_stride_0 = ssm_state.stride(0);
 
   TORCH_CHECK(num_v_heads % num_k_heads == 0);
 

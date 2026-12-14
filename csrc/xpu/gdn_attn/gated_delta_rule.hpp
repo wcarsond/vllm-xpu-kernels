@@ -24,7 +24,7 @@ struct gated_delta_rule_kernel {
       const float* A_log,
       const T* dt_bias,
       StateT* ssm_state,
-      const int ssm_state_stride_0,
+      const int64_t ssm_state_stride_0,
       const int* query_start_loc,
       const int* token_indx,
       const int* cache_indices,
@@ -106,9 +106,12 @@ struct gated_delta_rule_kernel {
     float k_local[k_bucket_size];
     float v_local[v_dim_per_sg];
 
+    const int state_idx = cache_indices[batch_id];
+    if (state_idx < 0) {
+      return;
+    }
     StateT* ssm_state_ptr =
-        ssm_state +
-        static_cast<int64_t>(cache_indices[batch_id]) * ssm_state_stride_0;
+        ssm_state + static_cast<int64_t>(state_idx) * ssm_state_stride_0;
 
     // load state
     if (has_initial_state == nullptr || has_initial_state[batch_id]) {
@@ -259,7 +262,7 @@ struct gated_delta_rule_kernel {
   const float* A_log;
   const T* dt_bias;
   StateT* ssm_state;
-  const int ssm_state_stride_0;
+  const int64_t ssm_state_stride_0;
   const int* query_start_loc;
   const int* token_indx;
   const int* cache_indices;
@@ -309,7 +312,7 @@ struct gated_delta_rule_spec_kernel {
       const float* A_log,
       const T* dt_bias,
       StateT* ssm_state,
-      const int ssm_state_stride_0,
+      const int64_t ssm_state_stride_0,
       const int* query_start_loc,
       const int* token_indx,
       const int* cache_indices,
@@ -395,6 +398,9 @@ struct gated_delta_rule_spec_kernel {
     if (init_col < 0) init_col = 0;
     const int init_state_idx =
         cache_indices[batch_id * cache_indices_stride_0 + init_col];
+    if (init_state_idx < 0) {
+      return;
+    }
     const StateT* init_state_ptr =
         ssm_state + static_cast<int64_t>(init_state_idx) * ssm_state_stride_0;
 #pragma unroll
@@ -509,18 +515,20 @@ struct gated_delta_rule_spec_kernel {
       // num_accepted_tokens.
       const int final_state_idx =
           cache_indices[batch_id * cache_indices_stride_0 + t_local];
-      StateT* final_state_ptr =
-          ssm_state +
-          static_cast<int64_t>(final_state_idx) * ssm_state_stride_0;
+      if (final_state_idx >= 0) {
+        StateT* final_state_ptr =
+            ssm_state +
+            static_cast<int64_t>(final_state_idx) * ssm_state_stride_0;
 #pragma unroll
-      for (int j = 0; j < v_dim_per_sg; ++j) {
+        for (int j = 0; j < v_dim_per_sg; ++j) {
 #pragma unroll
-        for (int i = 0; i < k_bucket_size; ++i) {
-          final_state_ptr
-              [num_v_heads_id * head_k_dim * head_v_dim +
-               (k_bucket_size * sg_local_id + i) +
-               (head_v_dim_id + j) * head_k_dim] =
-                  static_cast<StateT>(state_local[j * k_bucket_size + i]);
+          for (int i = 0; i < k_bucket_size; ++i) {
+            final_state_ptr
+                [num_v_heads_id * head_k_dim * head_v_dim +
+                 (k_bucket_size * sg_local_id + i) +
+                 (head_v_dim_id + j) * head_k_dim] =
+                    static_cast<StateT>(state_local[j * k_bucket_size + i]);
+          }
         }
       }
     }
@@ -536,7 +544,7 @@ struct gated_delta_rule_spec_kernel {
   const float* A_log;
   const T* dt_bias;
   StateT* ssm_state;
-  const int ssm_state_stride_0;
+  const int64_t ssm_state_stride_0;
   const int* query_start_loc;
   const int* token_indx;
   const int* cache_indices;
@@ -562,7 +570,7 @@ void kernel_launcher(
     const float* A_log,
     const T* dt_bias,
     StateT* ssm_state,
-    const int ssm_state_stride_0,
+    const int64_t ssm_state_stride_0,
     const int* query_start_loc,
     const int* token_indx,
     const int* cache_indices,
@@ -616,7 +624,7 @@ void kernel_launcher_spec(
     const float* A_log,
     const T* dt_bias,
     StateT* ssm_state,
-    const int ssm_state_stride_0,
+    const int64_t ssm_state_stride_0,
     const int* query_start_loc,
     const int* token_indx,
     const int* cache_indices,
@@ -698,7 +706,7 @@ void gated_delta_rule(
   const int head_k_dim = q.size(2);
   const int num_v_heads = v.size(1);
   const int head_v_dim = v.size(2);
-  const int ssm_state_stride_0 = ssm_state.stride(0);
+  const int64_t ssm_state_stride_0 = ssm_state.stride(0);
 
   int num_spec_tokens = 0;
   int cache_indices_stride_0 = 0;

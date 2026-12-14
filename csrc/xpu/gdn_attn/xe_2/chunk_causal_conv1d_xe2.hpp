@@ -30,7 +30,7 @@ struct chunk_causal_conv1d_kernel {
       const T* conv_weights,
       const T* conv_bias,
       T* conv_states,
-      const int conv_states_stride_0,
+      const int64_t conv_states_stride_0,
       T* conv_states_tmp,
       int* query_start_loc,
       int* cache_indices,
@@ -200,7 +200,8 @@ struct chunk_causal_conv1d_kernel {
     const bool has_init_conv_states =
         (has_initial_state == nullptr ||
          (has_initial_state != nullptr && has_initial_state[batch_id]));
-    T* conv_states_ptr = conv_states + states_id * conv_states_stride_0;
+    T* conv_states_ptr =
+        conv_states + static_cast<int64_t>(states_id) * conv_states_stride_0;
 
     // load weights
     T local_weights[Width * elems_per_item];
@@ -406,7 +407,7 @@ struct chunk_causal_conv1d_kernel {
   const T* conv_weights;
   const T* conv_bias;
   T* conv_states;
-  const int conv_states_stride_0;
+  const int64_t conv_states_stride_0;
   T* conv_states_tmp;
   const int32_t* query_start_loc;
   const int* cache_indices;
@@ -583,7 +584,7 @@ struct chunk_update_states_kernel {
 
   chunk_update_states_kernel(
       T* conv_states,
-      const int conv_states_stride_0,
+      const int64_t conv_states_stride_0,
       const T* conv_states_tmp,
       const int* cache_indices,
       const int width,
@@ -618,13 +619,17 @@ struct chunk_update_states_kernel {
 
     int seq_start_offset = query_start_loc[batch_id];
     int seq_end_offset = query_start_loc[batch_id + 1];
-    if (seq_end_offset - seq_start_offset == 1) {
-      // only update if prefill
+    if (seq_end_offset - seq_start_offset <= 1) {
+      // only update if prefill (length > 1)
       return;
     }
 
     int states_id = cache_indices[batch_id];
-    T* conv_states_ptr = conv_states + states_id * conv_states_stride_0;
+    if (states_id < 0) {
+      return;
+    }
+    T* conv_states_ptr =
+        conv_states + static_cast<int64_t>(states_id) * conv_states_stride_0;
     const T* conv_states_tmp_ptr =
         conv_states_tmp + batch_id * (width - 1) * conv_elems;
     for (int i = elems_start_offset_group + local_id;
@@ -639,7 +644,7 @@ struct chunk_update_states_kernel {
 
  private:
   T* conv_states;
-  const int conv_states_stride_0;
+  const int64_t conv_states_stride_0;
   const T* conv_states_tmp;
   const int* cache_indices;
   const int width;
@@ -662,7 +667,7 @@ void kernel_launcher(
     const T* conv_weights,
     const T* conv_bias,
     T* conv_states,
-    const int conv_states_stride_0,
+    const int64_t conv_states_stride_0,
     T* conv_states_tmp,
     int* query_start_loc,
     int* cache_indices,
@@ -824,7 +829,7 @@ void chunk_causal_conv1d_xe2(
   const int qkvz_elems = mixed_qkvz.size(1);
   const int conv_elems = conv_weights.size(0);
   const int width = conv_weights.size(1);
-  const int conv_states_stride_0 = conv_states.stride(0);
+  const int64_t conv_states_stride_0 = conv_states.stride(0);
 
   auto dtype = conv_states.dtype();
   auto device = conv_states.device();
