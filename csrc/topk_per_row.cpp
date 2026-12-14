@@ -350,14 +350,15 @@ bool processHistogramStep(
       if (binIdx < thresholdBinIdx) {
         // The element is part of the top-k selection
         int dstIdx = atomicAdd(&smemFoundTopKValues[0], 1);
-
-        if constexpr (mergeBlocks) {
-          smemOutput[dstIdx] = indices[idx];
-        } else if constexpr (multipleBlocksPerRow) {
-          smemOutput[dstIdx] = idx + rowStart;
-          reinterpret_cast<float*>(smemOutput + topK)[dstIdx] = logit;
-        } else {
-          smemOutput[dstIdx] = idx;
+        if (dstIdx < topK) {
+          if constexpr (mergeBlocks) {
+            smemOutput[dstIdx] = indices[idx];
+          } else if constexpr (multipleBlocksPerRow) {
+            smemOutput[dstIdx] = idx + rowStart;
+            reinterpret_cast<float*>(smemOutput + topK)[dstIdx] = logit;
+          } else {
+            smemOutput[dstIdx] = idx;
+          }
         }
       }
       if constexpr (step < 3) {
@@ -514,7 +515,15 @@ static void topKPerRowJob(
       topK);
 
   if (continueToNextStep) {
-    // Step 1: Process next 11 bits
+    // Step 0 was an optimistic 1-pass FP16 shortcut; Step 1 restarts a full
+    // 32-bit float radix from bit 31 (patternShift == 0), so reset Step 0's
+    // partial output count before re-scanning the row.
+    if (threadIdx_x == 0) {
+      smemFoundTopKValues[0] = 0;
+      smemFinalDstIdx[0] = 0;
+    }
+    sycl::group_barrier(group);
+    // Step 1: Process first 11 bits of float32 representation
     continueToNextStep = processHistogramStep<
         1,
         kNumThreadsPerBlock,
